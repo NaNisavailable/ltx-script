@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.11
+// @version      8.12
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
 // @match        http://amane.nas:666/*
@@ -1189,7 +1189,7 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
     }
     ['url', 'user', 'pass'].forEach(k => {
       const inp = byId(`vdl-sync-${k}`);
-      if (inp && inp.value !== syncConfig[k]) inp.value = syncConfig[k];
+      if (inp && document.activeElement !== inp && inp.value !== syncConfig[k]) inp.value = syncConfig[k];
     });
     const tempEl = byId('vdl-temp-info');
     const tempCount = getTempLtxList().length;
@@ -1285,8 +1285,8 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
                 <input id="vdl-sync-url" class="vdl-input" placeholder="${DEFAULT_WEBDAV_URL}" autocomplete="off">
               </div>
               <div style="display:flex; gap:8px;">
-                <div style="flex:1;"><label class="vdl-label">用户名（可选）</label><input id="vdl-sync-user" class="vdl-input" placeholder="留空表示匿名" autocomplete="off"></div>
-                <div style="flex:1;"><label class="vdl-label">密码（可选）</label><input id="vdl-sync-pass" class="vdl-input" type="password" placeholder="留空表示匿名" autocomplete="new-password"></div>
+                <div style="flex:1;"><label class="vdl-label">用户名（可选）</label><input id="vdl-sync-user" class="vdl-input" placeholder="留空表示匿名" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore></div>
+                <div style="flex:1;"><label class="vdl-label">密码（可选）</label><input id="vdl-sync-pass" class="vdl-input" type="password" placeholder="留空表示匿名" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore></div>
               </div>
             </div>
             <div class="vdl-actions">
