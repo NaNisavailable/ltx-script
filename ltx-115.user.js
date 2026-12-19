@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.9
+// @version      8.10
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
 // @noframes
@@ -81,7 +81,7 @@
 
   // ===== 2. 存储与状态 =====
   const cache = new Map();
-  const settings = { hideDone: false, onlySwap: false };
+  const settings = { hideDone: false, onlySwap: false, maxAgeDays: 0 };
   const syncConfig = { url: DEFAULT_WEBDAV_URL, user: '', pass: '' };
   const syncState = { status: 'idle', lastSync: 0, lastError: '' };
 
@@ -127,7 +127,7 @@
   function loadSettings() {
     try {
       const v = JSON.parse(localStorage.getItem(KEYS.SET));
-      if (v) { settings.hideDone = !!v.hideDone; settings.onlySwap = !!v.onlySwap; }
+      if (v) { settings.hideDone = !!v.hideDone; settings.onlySwap = !!v.onlySwap; settings.maxAgeDays = Math.max(0, Math.floor(Number(v.maxAgeDays) || 0)); }
     } catch { }
     try {
       const v = JSON.parse(localStorage.getItem(SYNC_KEY));
@@ -206,6 +206,17 @@
   const hasWaterfallSentinel = () => !!document.querySelector('main.main .sentinel');
   const hasPrevSentinel = () => !!document.querySelector('main.main .previous-sentinel');
   const needsMoreContent = () => (document.documentElement.scrollHeight - (window.scrollY + window.innerHeight)) < AUTO_LOAD_THRESHOLD;
+  // 页面中任意 live 卡片入库超过 maxAgeDays 天即视为到达时间界限（0=不限制）
+  const reachedAgeLimit = () => {
+    const days = settings.maxAgeDays;
+    if (!days) return false;
+    const cutoff = Date.now() - days * 86400000;
+    for (const t of document.querySelectorAll('main.main .grid article.card time.compact.added[datetime]')) {
+      const ts = Date.parse(t.getAttribute('datetime'));
+      if (Number.isFinite(ts) && ts < cutoff) return true;
+    }
+    return false;
+  };
 
   function clearSwapArchive() {
     swapArchive.clear();
@@ -472,7 +483,13 @@
     updateFilterBar();
     if (isFilterActive() && hideChanged && !filterCtrl.loading) kickScrollForImages();
 
-    if (isFilterActive() && !filterCtrl.loading && !filterCtrl.autoRunning && !filterCtrl.paused
+    if (isFilterActive() && !filterCtrl.autoEnded && reachedAgeLimit()) {
+      filterCtrl.autoEnded = true;
+      filterCtrl.endReason = 'age';
+      stopAutoLoad(false);
+      updateFilterBar();
+      showToast(`✅ 已加载到 ${settings.maxAgeDays} 天前的影片，停止自动加载`);
+    } else if (isFilterActive() && !filterCtrl.loading && !filterCtrl.autoRunning && !filterCtrl.paused
       && !filterCtrl.autoEnded && hasWaterfallSentinel() && needsMoreContent()) {
       scheduleAutoLoad(200);
     }
@@ -583,12 +600,25 @@
         if (!isFilterActive() || filterCtrl.paused) break;
 
         if (!res.loaded) {
+          // 单批超时可能是网络/渲染慢，不等于到底：重试 2 次再判定结束
+          filterCtrl.failStreak = (filterCtrl.failStreak || 0) + 1;
+          if (filterCtrl.failStreak < 3 && hasWaterfallSentinel()) {
+            await sleep(900);
+            continue;
+          }
           filterCtrl.autoEnded = true;
           showToast('✅ 已加载至列表末尾');
           break;
         }
+        filterCtrl.failStreak = 0;
 
         filterCtrl.batchesLoaded++;
+        if (reachedAgeLimit()) {
+          filterCtrl.autoEnded = true;
+          filterCtrl.endReason = 'age';
+          showToast(`✅ 已加载到 ${settings.maxAgeDays} 天前的影片，停止自动加载`);
+          break;
+        }
         updateFilterBar();
         if (needsMoreContent()) await sleep(AUTO_LOAD_DELAY_MS);
       }
@@ -1232,6 +1262,17 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
             </div>
           </div>
           <div id="vdl-settings" style="display:none;">
+            <div class="vdl-section-title">⏳ 自动加载</div>
+            <div class="vdl-set-card col">
+              <div>
+                <div class="vdl-set-title">入库天数上限</div>
+                <div class="vdl-set-desc">自动加载到入库超过该天数的影片时停止；填 0 表示不限制</div>
+              </div>
+              <div>
+                <label class="vdl-label">天数（0 = 不限制）</label>
+                <input id="vdl-max-age" class="vdl-input" type="number" min="0" step="1" placeholder="0" autocomplete="off">
+              </div>
+            </div>
             <div class="vdl-section-title">📡 NAS 配置与同步</div>
             <div class="vdl-set-card col">
               <div>
@@ -1432,6 +1473,11 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
         syncConfig.user = norm(t.value); saveSyncConfig(); break;
       case 'vdl-sync-pass':
         syncConfig.pass = t.value; saveSyncConfig(); break;
+      case 'vdl-max-age':
+        settings.maxAgeDays = Math.max(0, Math.floor(Number(t.value) || 0));
+        t.value = settings.maxAgeDays || '';
+        filterCtrl.endReason = '';
+        saveSettings(); break;
     }
   }
 
@@ -1620,6 +1666,8 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
   function updateSettingsUI() {
     updateCounts();
     if (!panel) return;
+    const ageInp = byId('vdl-max-age');
+    if (ageInp && document.activeElement !== ageInp) ageInp.value = settings.maxAgeDays || '';
     updateSyncUI();
   }
 
@@ -1970,7 +2018,7 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
       if (filterCtrl.autoRunning || filterCtrl.loading) {
         info.textContent = `自动加载中（已查 ${filterCtrl.batchesLoaded} 批）· 共 ${stats.swapShown} 个可替换`;
       } else if (filterCtrl.autoEnded) {
-        info.textContent = `已到底部 · 共发现 ${stats.swapShown} 个可替换`;
+        info.textContent = filterCtrl.endReason === 'age' ? `已到 ${settings.maxAgeDays} 天前 · 共发现 ${stats.swapShown} 个可替换` : `已到底部 · 共发现 ${stats.swapShown} 个可替换`;
       } else {
         const detail = stats.swapArchived ? `（保留 ${stats.swapArchived} + 当前 ${stats.swapLive}）` : '';
         info.textContent = `${filterCtrl.paused ? '已暂停 · ' : ''}共 ${stats.swapShown} 个可替换${detail}`;
@@ -2050,6 +2098,15 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
       || filterCtrl.autoRunning || filterCtrl.loading) return;
     if (hasWaterfallSentinel() && needsMoreContent()) scheduleAutoLoad(120);
   }, { passive: true });
+
+  // 看门狗：自动加载的触发原本只挂在 DOM 变化/滚动/高亮刷新上，
+  // 任一时机错过（如哨兵晚渲染、页面高度判断瞬间不成立）就会一直不触发，
+  // 必须手动滑动才恢复。每秒兜底检查一次，条件成立就补触发。
+  setInterval(() => {
+    if (!isFilterActive() || filterCtrl.paused || filterCtrl.autoEnded
+      || filterCtrl.autoRunning || filterCtrl.loading) return;
+    if (hasWaterfallSentinel() && needsMoreContent()) scheduleAutoLoad(0);
+  }, 1000);
 
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('打开下载管理中心', () => togglePanel(true));
