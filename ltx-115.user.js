@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.10
+// @version      8.11
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
+// @match        http://amane.nas:666/*
 // @noframes
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
