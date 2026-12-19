@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         LTX 破解资源库 · 一键下载
 // @namespace    ltx-115
-// @version      2.4
+// @version      2.5
 // @description  在 Jasna-LTX 资源库将下载任务直接提交到 115 云下载、aria2、qBittorrent 或 CloudDrive2（可在「下载设置」配置）
 // @match        https://ltxlib.dpdns.org/*
-// @run-at       document-end
+// @run-at       document-start
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -22,7 +22,8 @@
   const API = 'https://clouddownload.115.com/web/';
   const TIMEOUT = 20000;
 
-  if (!document.querySelector('meta[name="ltx-app"]')) return;
+  // document-start 时立即打标记并注册监听，避免网站检测插件的时机
+  // 早于 document-end 而判定未安装。@match 已限定本站，无需再等 meta 标记。
   document.documentElement.dataset.ltx115 = '4';
 
   const http = (opts, netMsg) => new Promise((resolve, reject) => {
