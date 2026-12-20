@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.12
+// @version      8.13
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
 // @match        http://amane.nas:666/*
@@ -42,6 +42,8 @@
   const b64 = s => { try { return btoa(s); } catch { return btoa(Array.from(new TextEncoder().encode(s), b => String.fromCharCode(b)).join('')); } };
   const byId = id => document.getElementById(id);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // rAF 在后台 tab 不触发：隐藏时用 setTimeout 兜底，避免自动加载链断掉
+  const rafOrTimeout = cb => { if (document.hidden) setTimeout(cb, 50); else requestAnimationFrame(cb); };
 
   function extractFirstJsonBlock(s, open, close) {
     const start = s.indexOf(open);
@@ -538,7 +540,7 @@
         if (settled) return;
         settled = true;
         cleanup();
-        requestAnimationFrame(() => {
+        rafOrTimeout(() => {
           applyHighlight();
           kickScrollForImages();
           filterCtrl.loading = false;
@@ -563,7 +565,7 @@
       timeoutTimer = setTimeout(() => finish(false), 4500);
 
       root.classList.add('vdl-park-sentinels', 'vdl-filter-active', triggerCls);
-      requestAnimationFrame(() => {
+      rafOrTimeout(() => {
         if (!settled) window.dispatchEvent(new Event('scroll'));
       });
     });
@@ -629,9 +631,18 @@
     }
   }
 
+  // 切回 tab 时自动续跑（后台期间站点 IntersectionObserver 不触发，回来立刻补触发）
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isFilterActive() && !filterCtrl.paused && !filterCtrl.autoEnded) {
+      filterCtrl.failStreak = 0;
+      scheduleAutoLoad(150);
+    }
+  });
+
   let rafId = 0;
   function scheduleRefresh() {
     if (rafId) return;
+    if (document.hidden) { rafId = setTimeout(() => { rafId = 0; initUI(); applyHighlight(); }, 200); return; }
     rafId = requestAnimationFrame(() => {
       rafId = 0;
       initUI();
