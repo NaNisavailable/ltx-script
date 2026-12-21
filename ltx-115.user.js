@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.14
+// @version      8.15
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
 // @match        http://amane.nas:666/*
@@ -189,7 +189,7 @@
 
   let stats = { total: 0, hidden: 0, swapShown: 0, swapLive: 0, swapArchived: 0 };
   const AUTO_LOAD_THRESHOLD = 450;
-  const AUTO_LOAD_DELAY_MS = 320;
+  const AUTO_LOAD_DELAY_MS = 1500;
   const filterCtrl = {
     loading: false,
     autoRunning: false,
