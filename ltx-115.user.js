@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频下载列表标记器 (ltx)
 // @namespace    http://tampermonkey.net/
-// @version      8.13
+// @version      8.14
 // @description  ltx 站点标记 + NAS 同步 + 清理无效视频 + 现代化 UI
 // @match        https://ltxlib.dpdns.org/*
 // @match        http://amane.nas:666/*
@@ -209,6 +209,9 @@
   const hasWaterfallSentinel = () => !!document.querySelector('main.main .sentinel');
   const hasPrevSentinel = () => !!document.querySelector('main.main .previous-sentinel');
   const needsMoreContent = () => (document.documentElement.scrollHeight - (window.scrollY + window.innerHeight)) < AUTO_LOAD_THRESHOLD;
+  // 筛选隐藏的卡片仍占页面高度，needsMoreContent 在顶部恒为 false，
+  // 必须手动下滑到底才触发。可替换可见数不足时不看滚动位置，直接自动加载。
+  const shouldAutoLoad = () => needsMoreContent() || stats.swapShown < 40;
   // 页面中任意 live 卡片入库超过 maxAgeDays 天即视为到达时间界限（0=不限制）
   const reachedAgeLimit = () => {
     const days = settings.maxAgeDays;
@@ -493,7 +496,7 @@
       updateFilterBar();
       showToast(`✅ 已加载到 ${settings.maxAgeDays} 天前的影片，停止自动加载`);
     } else if (isFilterActive() && !filterCtrl.loading && !filterCtrl.autoRunning && !filterCtrl.paused
-      && !filterCtrl.autoEnded && hasWaterfallSentinel() && needsMoreContent()) {
+      && !filterCtrl.autoEnded && hasWaterfallSentinel() && shouldAutoLoad()) {
       scheduleAutoLoad(200);
     }
   }
@@ -598,7 +601,7 @@
 
     try {
       while (isFilterActive() && !filterCtrl.paused && !filterCtrl.autoEnded
-        && hasWaterfallSentinel() && needsMoreContent()) {
+        && hasWaterfallSentinel() && shouldAutoLoad()) {
         const res = await triggerBatchLoad('next');
         if (!isFilterActive() || filterCtrl.paused) break;
 
@@ -623,7 +626,7 @@
           break;
         }
         updateFilterBar();
-        if (needsMoreContent()) await sleep(AUTO_LOAD_DELAY_MS);
+        if (shouldAutoLoad()) await sleep(AUTO_LOAD_DELAY_MS);
       }
     } finally {
       filterCtrl.autoRunning = false;
@@ -1965,7 +1968,7 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
         if (filterCtrl.paused) {
           filterCtrl.paused = false;
           updateFilterBar();
-          if (needsMoreContent()) scheduleAutoLoad(0);
+          if (shouldAutoLoad()) scheduleAutoLoad(0);
           else showToast('已恢复自动滚动加载');
         } else {
           stopAutoLoad(true);
@@ -2108,7 +2111,7 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
   window.addEventListener('scroll', () => {
     if (!isFilterActive() || filterCtrl.paused || filterCtrl.autoEnded
       || filterCtrl.autoRunning || filterCtrl.loading) return;
-    if (hasWaterfallSentinel() && needsMoreContent()) scheduleAutoLoad(120);
+    if (hasWaterfallSentinel() && shouldAutoLoad()) scheduleAutoLoad(120);
   }, { passive: true });
 
   // 看门狗：自动加载的触发原本只挂在 DOM 变化/滚动/高亮刷新上，
@@ -2117,7 +2120,7 @@ html.vdl-park-sentinels.vdl-trigger-prev main.main .previous-sentinel{top:8px!im
   setInterval(() => {
     if (!isFilterActive() || filterCtrl.paused || filterCtrl.autoEnded
       || filterCtrl.autoRunning || filterCtrl.loading) return;
-    if (hasWaterfallSentinel() && needsMoreContent()) scheduleAutoLoad(0);
+    if (hasWaterfallSentinel() && shouldAutoLoad()) scheduleAutoLoad(0);
   }, 1000);
 
   if (typeof GM_registerMenuCommand === 'function') {
